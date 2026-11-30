@@ -198,12 +198,31 @@ class TelegramSender:
                 )
                 if response.status_code == 200:
                     return True
+                try:
+                    desc = str(response.json().get("description", ""))[:200]
+                except ValueError:
+                    desc = ""
+                if response.status_code in (401, 404):
+                    # 토큰이 틀리면 텔레그램은 404(또는 401)를 준다 -> 다시 시도해도 소용없음
+                    logger.error(
+                        "텔레그램 봇 토큰이 올바르지 않습니다(HTTP %s). TELEGRAM_TOKEN 에 BotFather 가 준 "
+                        "'숫자:영문' 형태의 토큰만 넣었는지 확인하세요(앞에 bot·공백 없이).",
+                        response.status_code,
+                    )
+                    return False
+                if response.status_code == 400 and "chat not found" in desc.lower():
+                    logger.error(
+                        "텔레그램 채팅을 찾지 못했습니다(chat=%s). 내 봇에게 먼저 아무 메시지나 보냈는지, "
+                        "TELEGRAM_CHAT_ID 가 맞는지 확인하세요.", chat_id,
+                    )
+                    return False
                 logger.error(
-                    "Telegram send failed (attempt %d/%d) chat=%s status=%s",
+                    "Telegram send failed (attempt %d/%d) chat=%s status=%s %s",
                     attempt,
                     self.settings.api_retry_count,
                     chat_id,
                     response.status_code,
+                    desc,
                 )
             except requests.RequestException:
                 logger.exception(

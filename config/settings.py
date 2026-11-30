@@ -17,6 +17,18 @@ def _parse_csv(value: str | None, default: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(item.strip().upper() for item in value.split(",") if item.strip())
 
 
+def _clean_token(value: str | None) -> str:
+    """흔한 입력 실수를 바로잡는다: 앞뒤 공백·따옴표, getUpdates 주소에서 복사하며 함께 붙은 'bot' 접두어."""
+    v = (value or "").strip().strip("'\"").strip()
+    if v.lower().startswith("bot") and v[3:4].isdigit():
+        v = v[3:]
+    return v
+
+
+def _clean_id(value: str | None) -> str:
+    return (value or "").strip().strip("'\"").strip()
+
+
 def _parse_int_csv(value: str | None) -> tuple[int, ...]:
     if not value or not value.strip():
         return ()
@@ -61,8 +73,8 @@ class Settings:
     backtest_days: int = int(os.getenv("BACKTEST_DAYS", "365"))
     backtest_hold_days: int = int(os.getenv("BACKTEST_HOLD_DAYS", "10"))
 
-    telegram_token: str = field(default_factory=lambda: os.getenv("TELEGRAM_TOKEN", ""))
-    telegram_chat_id: str = field(default_factory=lambda: os.getenv("TELEGRAM_CHAT_ID", ""))
+    telegram_token: str = field(default_factory=lambda: _clean_token(os.getenv("TELEGRAM_TOKEN")))
+    telegram_chat_id: str = field(default_factory=lambda: _clean_id(os.getenv("TELEGRAM_CHAT_ID")))
     # 공개 텔레그램 채널 (예: -1001234567890 또는 @mychannel). 봇을 채널 관리자로 추가해야 한다.
     public_channel_id: str = field(default_factory=lambda: os.getenv("PUBLIC_CHANNEL_ID", ""))
     # GitHub Actions는 설정 안 된 변수를 빈 문자열로 넘기므로 `or`로 기본값 처리
@@ -70,8 +82,8 @@ class Settings:
     admin_chat_ids: tuple[int, ...] = field(
         default_factory=lambda: _parse_int_csv(os.getenv("ADMIN_CHAT_IDS"))
         or (
-            (int(os.getenv("TELEGRAM_CHAT_ID")),)
-            if os.getenv("TELEGRAM_CHAT_ID", "").isdigit()
+            (int(_clean_id(os.getenv("TELEGRAM_CHAT_ID"))),)
+            if _clean_id(os.getenv("TELEGRAM_CHAT_ID")).isdigit()
             else ()
         )
     )
