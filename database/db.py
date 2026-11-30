@@ -263,14 +263,21 @@ class SignalDatabase:
         return len(rows)
 
     def get_prices(self, ticker: str, limit: int = 200) -> list[PriceRecord]:
+        """최근 `limit`개 가격을 날짜 오름차순으로 돌려준다.
+
+        (예전엔 `ORDER BY date ASC LIMIT ?`라서 '가장 오래된' limit개를 돌려줬다 →
+        기록이 쌓이면 지표가 몇 달 전 데이터로 계산되는 문제가 있었다.)
+        """
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT ticker, date, open, high, low, close, volume
-                FROM stock_prices
-                WHERE ticker = ?
-                ORDER BY date ASC
-                LIMIT ?
+                SELECT * FROM (
+                    SELECT ticker, date, open, high, low, close, volume
+                    FROM stock_prices
+                    WHERE ticker = ?
+                    ORDER BY date DESC
+                    LIMIT ?
+                ) ORDER BY date ASC
                 """,
                 (ticker, limit),
             ).fetchall()

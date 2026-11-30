@@ -57,7 +57,7 @@ python main.py --bot
 
 사용자가 `/start` → 무료 구독 자동 등록  
 `/premium` → 요금 안내  
-`/premium SIGNAL2026` → 프리미엄 코드로 활성화
+`/premium <코드>` → 프리미엄 코드로 활성화 (코드는 `.env`의 `PREMIUM_CODES`에만 설정, 공개 금지)
 
 ### 2. 프리미엄 결제 흐름
 
@@ -94,7 +94,8 @@ python main.py --backtest
 | `TELEGRAM_TOKEN` | BotFather 토큰 | (필수) |
 | `TELEGRAM_CHAT_ID` | 관리자 Chat ID | (필수) |
 | `ADMIN_CHAT_IDS` | 관리자 ID 목록 | TELEGRAM_CHAT_ID |
-| `PREMIUM_CODES` | 프리미엄 초대 코드 | SIGNAL2026,PREMIUM |
+| `PREMIUM_CODES` / `VIP_CODES` | 프리미엄·VIP 초대 코드 (설정 전엔 코드 사용 불가) | (없음) |
+| `PUBLIC_CHANNEL_ID` | 무료 시그널을 올릴 공개 채널 | (없음) |
 | `TICKERS` | 전체 분석 종목 | SPY,QQQ,AAPL,... |
 | `FREE_TICKERS` | 무료 종목 | SPY,QQQ,AAPL |
 | `SCHEDULE_TIME` | 일일 실행 시간 | 22:00 |
@@ -119,6 +120,26 @@ python main.py --backtest
 pip install pytest
 pytest tests/ -v
 ```
+
+## GitHub Actions 자동 실행 (PC를 켜 두지 않아도 됨, 무료)
+
+`.github/workflows/daily-signals.yml`이 한국 시간 **화~토 오전 7시 30분**(미국 장 마감 후)에
+`python main.py --once`를 실행합니다. 가격·시그널 기록(`signal.db`)은 공개 저장소에 커밋하지 않고
+Actions 캐시에 보관합니다.
+
+1. 저장소 **Settings → Secrets and variables → Actions → Secrets**에 추가
+   - `TELEGRAM_TOKEN` (필수, BotFather 토큰)
+   - `TELEGRAM_CHAT_ID` (내 개인 Chat ID — 오류·상태 알림 수신용)
+   - `ADMIN_CHAT_IDS` (선택)
+2. 같은 화면 **Variables**에 추가 (선택)
+   - `PUBLIC_CHANNEL_ID` — 누구나 구독할 수 있는 공개 채널. 무료 종목 시그널은 전체, 유료 시그널은
+     '발생 알림'만 올라가 무료 홍보 창구가 됩니다. 봇을 채널 **관리자**로 추가해야 합니다.
+   - `BOT_USERNAME`, `TICKERS`, `FREE_TICKERS`, `VIP_TICKERS`
+3. **Actions → 매일 미국 주식 시그널 발송 → Run workflow**로 바로 시험해 볼 수 있습니다.
+
+`TELEGRAM_TOKEN`이 없으면 실행을 건너뛰기만 하고 실패로 표시하지 않습니다.
+구독·결제를 받는 대화형 봇(`--bot`)은 상시 실행이 필요해 Actions로는 돌릴 수 없습니다
+(PC 또는 무료 서버에서 실행).
 
 ## Windows 자동 실행 (Task Scheduler)
 

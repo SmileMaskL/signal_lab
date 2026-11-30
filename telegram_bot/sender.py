@@ -36,12 +36,17 @@ class TelegramSender:
             if signal.strategy in ("MACD", "CONFLUENCE"):
                 premium_teasers.append(signal)
 
+            channel_ok = self._post_to_public_channel(signal)
             recipients = self._resolve_recipients(signal)
             if not recipients:
-                logger.warning("No recipients for signal %s %s", signal.ticker, signal.strategy)
+                if channel_ok:
+                    self.db.mark_signal_sent(signal.id)
+                    sent_count += 1
+                else:
+                    logger.warning("No recipients for signal %s %s", signal.ticker, signal.strategy)
                 continue
 
-            delivered = 0
+            delivered = 1 if channel_ok else 0
             for chat_id in recipients:
                 if not self.subscription.can_receive_signal(chat_id):
                     self._send_to_chat(chat_id, self.upsell.free_limit_message())
@@ -60,6 +65,42 @@ class TelegramSender:
             self._send_premium_teasers(premium_teasers)
 
         return sent_count
+
+    def _post_to_public_channel(self, signal: SignalRecord) -> bool:
+        """공개 텔레그램 채널(PUBLIC_CHANNEL_ID, 예: -100123... 또는 @채널이름)에 올린다.
+
+        누구나 구독할 수 있는 채널이 무료 홍보 창구 역할을 한다:
+        - 무료 종목의 RSI·볼린저 시그널은 전체 내용을 올린다.
+        - 유료 전략(MACD·CONFLUENCE)이나 유료 종목은 '발생 알림(티저)'만 올린다.
+        - 모든 글 끝에 봇 링크와 '투자 권유 아님' 고지를 붙인다.
+        """
+        channel = (self.settings.public_channel_id or "").strip()
+        if not channel or not self.settings.telegram_token:
+            return False
+        chat: int | str = int(channel) if channel.lstrip("-").isdigit() else channel
+        try:
+            from datetime import date
+            age = (date.today() - date.fromisoformat(str(signal.signal_date)[:10])).days
+        except ValueError:
+            age = 0
+        if age > 5:
+            # 오래된 시그널을 공개 채널에 올리면 신뢰를 잃는다(첫 실행·밀린 기록 정리 시)
+            logger.info("Skip stale signal for channel: %s %s (%s)", signal.ticker, signal.strategy, signal.signal_date)
+            return False
+        is_free = signal.ticker in self.settings.free_tickers and signal.strategy not in ("MACD", "CONFLUENCE")
+        if is_free:
+            body = self._format_message(signal, -1)
+        else:
+            body = self.upsell.teaser_for_signal(signal.ticker, signal.strategy, signal.signal_type)
+            if not body:
+                return False
+        bot = self.settings.bot_username.lstrip("@")
+        link = f"\n\n🤖 전체 종목·실시간 알림: https://t.me/{bot}" if bot and bot != "YourSignalLabBot" else "\n"
+        footer = link + "\n※ 기술적 지표에 따른 참고 정보이며 투자 권유가 아닙니다. 투자 판단과 책임은 본인에게 있습니다."
+        ok = self._send_to_chat(chat, body + footer)  # type: ignore[arg-type]
+        if ok:
+            logger.info("Posted %s %s to public channel", signal.ticker, signal.strategy)
+        return ok
 
     def _send_premium_teasers(self, signals: list[SignalRecord]) -> None:
         free_users = self.db.get_free_subscribers()
@@ -180,12 +221,21 @@ class TelegramSender:
             base = self._format_macd_message(signal)
         elif signal.strategy == "CONFLUENCE":
             base = self._format_confluence_message(signal)
+        elif signal.strategy == "BOLLINGER":
+            base = self._format_bollinger_message(signal)
         else:
             base = self._format_rsi_message(signal)
 
-        if not self.subscription.is_premium(chat_id) and signal.strategy == "RSI":
+        if not self.subscription.is_premium(chat_id) and signal.strategy in ("RSI", "BOLLINGER"):
             return UpsellEngine.append_upsell_footer(base, self.settings)
         return base
+
+    @staticmethod
+    def _num(v, digits: int = 2) -> str:
+        try:
+            return f"{float(v):,.{digits}f}"
+        except (TypeError, ValueError):
+            return str(v)
 
     @staticmethod
     def _format_rsi_message(signal: SignalRecord) -> str:
@@ -197,8 +247,22 @@ class TelegramSender:
         return (
             f"<b>Signal Lab</b>\n\n"
             f"{emoji} <b>{signal.ticker}</b> — {label}\n"
-            f"RSI: <code>{signal.rsi}</code>\n"
-            f"Price: <code>${signal.price}</code>\n"
+            f"RSI: <code>{TelegramSender._num(signal.rsi, 1)}</code>\n"
+            f"Price: <code>${TelegramSender._num(signal.price)}</code>\n"
+            f"Date: <code>{signal.signal_date}</code>"
+        )
+
+    @staticmethod
+    def _format_bollinger_message(signal: SignalRecord) -> str:
+        if signal.signal_type == "BUY":
+            emoji, label = "🟢", "매수 관심 (볼린저 밴드 하단 근접)"
+        else:
+            emoji, label = "🔴", "매도 관심 (볼린저 밴드 상단 근접)"
+        return (
+            f"<b>Signal Lab</b>\n\n"
+            f"{emoji} <b>{signal.ticker}</b> — {label}\n"
+            f"강도: {'★' * max(1, int(signal.strength or 1))}\n"
+            f"Price: <code>${TelegramSender._num(signal.price)}</code>\n"
             f"Date: <code>{signal.signal_date}</code>"
         )
 
@@ -214,7 +278,7 @@ class TelegramSender:
             f"{emoji} <b>{signal.ticker}</b> — {label}\n"
             f"MACD: <code>{signal.macd_line}</code>\n"
             f"Signal: <code>{signal.macd_signal_line}</code>\n"
-            f"Price: <code>${signal.price}</code>\n"
+            f"Price: <code>${TelegramSender._num(signal.price)}</code>\n"
             f"Date: <code>{signal.signal_date}</code>"
         )
 
@@ -230,7 +294,7 @@ class TelegramSender:
             f"{emoji} <b>{signal.ticker}</b> — {label}\n"
             f"RSI: <code>{signal.rsi}</code>\n"
             f"MACD: <code>{signal.macd_line}</code> / <code>{signal.macd_signal_line}</code>\n"
-            f"Price: <code>${signal.price}</code>\n"
+            f"Price: <code>${TelegramSender._num(signal.price)}</code>\n"
             f"Date: <code>{signal.signal_date}</code>\n"
             f"신뢰도: {'★' * signal.strength}"
         )

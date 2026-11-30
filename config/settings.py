@@ -63,7 +63,10 @@ class Settings:
 
     telegram_token: str = field(default_factory=lambda: os.getenv("TELEGRAM_TOKEN", ""))
     telegram_chat_id: str = field(default_factory=lambda: os.getenv("TELEGRAM_CHAT_ID", ""))
-    bot_username: str = field(default_factory=lambda: os.getenv("BOT_USERNAME", "YourSignalLabBot"))
+    # 공개 텔레그램 채널 (예: -1001234567890 또는 @mychannel). 봇을 채널 관리자로 추가해야 한다.
+    public_channel_id: str = field(default_factory=lambda: os.getenv("PUBLIC_CHANNEL_ID", ""))
+    # GitHub Actions는 설정 안 된 변수를 빈 문자열로 넘기므로 `or`로 기본값 처리
+    bot_username: str = field(default_factory=lambda: os.getenv("BOT_USERNAME") or "YourSignalLabBot")
     admin_chat_ids: tuple[int, ...] = field(
         default_factory=lambda: _parse_int_csv(os.getenv("ADMIN_CHAT_IDS"))
         or (
@@ -72,17 +75,19 @@ class Settings:
             else ()
         )
     )
+    # 유료 활성화 코드는 반드시 .env / Secret으로만 설정한다. 공개 저장소에 기본값을 두면
+    # 코드를 읽은 누구나 무료로 유료 등급을 열 수 있으므로 기본값은 비워 둔다(설정 전엔 코드 사용 불가).
     premium_codes: tuple[str, ...] = field(
         default_factory=lambda: tuple(
             code.strip()
-            for code in os.getenv("PREMIUM_CODES", "SIGNAL2026,PREMIUM").split(",")
+            for code in os.getenv("PREMIUM_CODES", "").split(",")
             if code.strip()
         )
     )
     vip_codes: tuple[str, ...] = field(
         default_factory=lambda: tuple(
             code.strip()
-            for code in os.getenv("VIP_CODES", "VIP2026,SIGNALVIP").split(",")
+            for code in os.getenv("VIP_CODES", "").split(",")
             if code.strip()
         )
     )
